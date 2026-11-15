@@ -1,0 +1,106 @@
+"""Pure-Python mathematical foundation for optical wave and quantum simulations.
+
+Contains zero third-party numeric dependencies and exposes custom complex
+arithmetic, linear algebra, Cooley-Tukey FFT transforms, special functions,
+statistical sampling/metrics, and Helmholtz/Fresnel PDE propagation solvers.
+"""
+
+from .complex_numbers import Complex, RealScalar, validate_real_number
+from .linear_algebra import (
+    Matrix,
+    Scalar,
+    ScalarInput,
+    Vector,
+    validate_positive_int,
+    validate_scalar,
+)
+from .pde_solver import (
+    Fresnel1DResult,
+    Fresnel2DResult,
+    SeparableFresnel2DResult,
+    centered_coordinates,
+    compute_fresnel_aperture_step,
+    solve_angular_spectrum_1d,
+    solve_angular_spectrum_2d,
+    solve_fresnel_1d,
+    solve_fresnel_2d,
+    solve_separable_fresnel_2d,
+)
+from .special_functions import (
+    bessel_j1,
+    simpson_integrate,
+    sinc_normalized,
+    sinc_vector,
+)
+from .statistics import (
+    binary_search_cdf,
+    compute_cdf,
+    histogram_1d,
+    max_abs_error,
+    mean,
+    mse,
+    pearson_correlation,
+    rmse,
+    sample_from_cdf,
+    std_dev,
+    variance,
+)
+from .transforms import (
+    fft_1d,
+    fft_2d,
+    fftfreq,
+    fftshift_1d,
+    fftshift_2d,
+    ifft_1d,
+    ifft_2d,
+    ifftshift_1d,
+    ifftshift_2d,
+    is_power_of_two,
+)
+
+__all__ = [
+    "Complex",
+    "Fresnel1DResult",
+    "Fresnel2DResult",
+    "Matrix",
+    "RealScalar",
+    "Scalar",
+    "ScalarInput",
+    "SeparableFresnel2DResult",
+    "Vector",
+    "bessel_j1",
+    "binary_search_cdf",
+    "centered_coordinates",
+    "compute_cdf",
+    "compute_fresnel_aperture_step",
+    "fft_1d",
+    "fft_2d",
+    "fftfreq",
+    "fftshift_1d",
+    "fftshift_2d",
+    "histogram_1d",
+    "ifft_1d",
+    "ifft_2d",
+    "ifftshift_1d",
+    "ifftshift_2d",
+    "is_power_of_two",
+    "max_abs_error",
+    "mean",
+    "mse",
+    "pearson_correlation",
+    "rmse",
+    "sample_from_cdf",
+    "simpson_integrate",
+    "sinc_normalized",
+    "sinc_vector",
+    "solve_angular_spectrum_1d",
+    "solve_angular_spectrum_2d",
+    "solve_fresnel_1d",
+    "solve_fresnel_2d",
+    "solve_separable_fresnel_2d",
+    "std_dev",
+    "validate_positive_int",
+    "validate_real_number",
+    "validate_scalar",
+    "variance",
+]
