@@ -132,6 +132,7 @@ class DualInputControl(QWidget):
             self.value_changed.emit(val)
 
     def _on_slider_changed(self, int_val: int) -> None:
+        """Syncs spinbox and emits value_changed when slider position moves."""
         if self._block_signals:
             return
         frac = float(int_val) / float(self._slider_steps)
@@ -142,6 +143,7 @@ class DualInputControl(QWidget):
         self.value_changed.emit(val)
 
     def _on_spinbox_changed(self, val: float) -> None:
+        """Syncs slider position and emits value_changed when spinbox edits occur."""
         if self._block_signals:
             return
         frac = (val - self.range_def.min_val) / (self.range_def.max_val - self.range_def.min_val)

@@ -160,6 +160,7 @@ class Vector:
         return [_to_real(x, "to_real_list") for x in self._data]
 
     def _check_same_length(self, other: object, op_name: str) -> Vector:
+        """Validates that ``other`` is a Vector of matching dimension."""
         if not isinstance(other, Vector):
             raise TypeError(f"{op_name} requires a Vector, got {type(other).__name__}.")
         if len(self._data) != len(other._data):
@@ -373,6 +374,7 @@ class Matrix:
         return self._rows, self._cols
 
     def _validate_indices(self, row: int, col: int) -> None:
+        """Validates integer type and matrix bounds for ``(row, col)``."""
         if isinstance(row, bool) or not isinstance(row, int) or isinstance(col, bool) or not isinstance(col, int):
             raise TypeError("Matrix indices must be integers.")
         if not (0 <= row < self._rows) or not (0 <= col < self._cols):
@@ -417,6 +419,7 @@ class Matrix:
         return Vector([val for r in self._data for val in r])
 
     def _check_same_shape(self, other: object, op_name: str) -> Matrix:
+        """Validates that ``other`` is a Matrix of matching shape."""
         if not isinstance(other, Matrix):
             raise TypeError(f"{op_name} requires a Matrix, got {type(other).__name__}.")
         if self.shape != other.shape:
@@ -483,6 +486,7 @@ class Matrix:
     def conjugate_transpose(self) -> Matrix:
         """Returns the Hermitian conjugate transpose ``M^H``."""
         def _conj(x: Scalar) -> Scalar:
+            """Return complex conjugate of scalar ``x``."""
             return x.conjugate() if isinstance(x, Complex) else x
 
         return Matrix([[_conj(self._data[r][c]) for r in range(self._rows)] for c in range(self._cols)])

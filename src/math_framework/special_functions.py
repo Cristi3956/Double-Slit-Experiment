@@ -84,6 +84,7 @@ def bessel_j1(x: RealScalar, max_series_terms: int = 40) -> float:
     h = math.pi / float(n)
 
     def _integrand(theta: float) -> float:
+        """Evaluate Bessel's integral kernel ``cos(theta - x * sin(theta))``."""
         return math.cos(theta - ax * math.sin(theta))
 
     acc = _integrand(0.0) + _integrand(math.pi)
