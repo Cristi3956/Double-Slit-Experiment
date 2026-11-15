@@ -254,9 +254,9 @@ class GLApparatusWidget(QOpenGLWidget):
             self.doneCurrent()
         self.update()
 
-    def set_screen_texture(self, intensity_2d: np.ndarray) -> None:
+    def set_screen_texture(self, intensity_2d) -> None:
         """Uploads the 2D diffraction irradiance pattern to the 3D detector screen."""
-        self._intensity_2d = intensity_2d
+        self._intensity_2d = np.asarray(intensity_2d, dtype=np.float32)
         self._texture_dirty = True
         self.update()
 

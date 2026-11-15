@@ -10,7 +10,6 @@ This module integrates all scientific components into a cohesive PyQt6 workstati
 
 from __future__ import annotations
 
-import csv
 import sys
 import time
 from pathlib import Path
@@ -21,7 +20,6 @@ _project_root = str(Path(__file__).resolve().parent.parent.parent)
 if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
-import numpy as np
 from PyQt6.QtCore import QPointF, Qt, QTimer
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
@@ -41,26 +39,24 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from src.config import (
+from src.config import SimulationConfig, SimulationMode
+from src.gui.control_panel import ControlPanel
+from src.gui.plot_widget import IntensityPlotWidget
+from src.gui.theme import (
     DarkPalette,
     LightPalette,
     QT_STYLE_SHEET,
-    SimulationConfig,
-    SimulationMode,
     UIColors,
     get_stylesheet,
 )
-from src.gui.control_panel import ControlPanel
-from src.gui.plot_widget import IntensityPlotWidget
-from src.physics.analytical import (
-    calculate_analytical_metrics,
-    compare_simulation_to_theory,
-    compute_theoretical_1d_slice,
-)
-from src.physics.quantum_engine import QuantumAccumulator, QuantumEngine
-from src.physics.wave_engine import WaveEngine, WaveResult
 from src.rendering.gl_apparatus import GLApparatusWidget
 from src.rendering.gl_detector import GLDetectorWidget
+from src.services import (
+    ExportError,
+    SimulationService,
+    SimulationSnapshot,
+    ValidationError,
+)
 
 
 class MainWindow(QMainWindow):
@@ -75,17 +71,12 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1100, 750)
         self.setStyleSheet(QT_STYLE_SHEET)
 
-        # 1. Instantiate Physics & Rendering Engines
-        self.wave_engine = WaveEngine()
-        self.quantum_engine = QuantumEngine()
-        self.quantum_accumulator = QuantumAccumulator(max_retained_hits=150_000, histogram_bins=200)
+        # 1. Instantiate Business Simulation Service
+        self.simulation_service = SimulationService()
 
         # Active Data Caches
         self.latest_config: SimulationConfig = SimulationConfig()
-        self.latest_wave_result: Optional[WaveResult] = None
-        self.latest_theoretical_1d: Optional[np.ndarray] = None
-        self.latest_metrics = None
-        self.latest_error_stats = {"correlation": 1.0, "rmse": 0.0, "mse": 0.0}
+        self.latest_snapshot: Optional[SimulationSnapshot] = None
         self.laser_enabled: bool = True
         self.current_theme: str = "dark"
 
@@ -272,7 +263,7 @@ class MainWindow(QMainWindow):
         status = QStatusBar(self)
         self.setStatusBar(status)
 
-        self.lbl_status_device = QLabel(f"Device: {self.wave_engine.device_name}", self)
+        self.lbl_status_device = QLabel(f"Device: {self.simulation_service.device_name}", self)
         self.lbl_status_device.setStyleSheet(f"color: {DarkPalette.accent_cyan}; font-weight: 600; padding: 0 8px;")
 
         self.lbl_status_perf = QLabel("Solve: — ms | 60 FPS", self)
@@ -331,28 +322,32 @@ class MainWindow(QMainWindow):
         self.gl_detector.set_laser_enabled(checked)
 
         if checked:
-            if getattr(self, "_dirty_while_off", False) or self.latest_wave_result is None:
+            if getattr(self, "_dirty_while_off", False) or self.latest_snapshot is None:
                 self._dirty_while_off = False
                 self._on_parameters_changed()
             else:
-                if self.latest_wave_result is not None:
-                    self.plot_widget.update_data(
-                        x_coords_m=self.latest_wave_result.x_coordinates,
-                        simulated_1d=self.latest_wave_result.intensity_1d,
-                        theoretical_1d=self.latest_theoretical_1d,
-                        metrics=self.latest_metrics,
-                        error_stats=self.latest_error_stats,
-                        mode=self.latest_config.mode,
-                    )
-            self.lbl_status_perf.setText(f"Laser: ON | Emitting {self.latest_config.wavelength*1e9:.0f} nm")
-        else:
-            if self.latest_wave_result is not None:
-                zero_1d = np.zeros_like(self.latest_wave_result.intensity_1d)
+                snap = self.latest_snapshot
+                q_bins, q_hist = self.simulation_service.get_quantum_histogram()
                 self.plot_widget.update_data(
-                    x_coords_m=self.latest_wave_result.x_coordinates,
+                    x_coords_m=snap.wave_result.x_coordinates,
+                    simulated_1d=snap.wave_result.intensity_1d,
+                    theoretical_1d=snap.theoretical_1d,
+                    metrics=snap.metrics,
+                    error_stats=snap.error_stats,
+                    mode=self.latest_config.mode,
+                    quantum_bins_m=q_bins if self.latest_config.mode == SimulationMode.QUANTUM_MONTE_CARLO else None,
+                    quantum_hist=q_hist if self.latest_config.mode == SimulationMode.QUANTUM_MONTE_CARLO else None,
+                )
+            self.lbl_status_perf.setText(f"Laser: ON | Emitting {self.latest_config.wavelength * 1e9:.0f} nm")
+        else:
+            if self.latest_snapshot is not None:
+                snap = self.latest_snapshot
+                zero_1d = [0.0] * len(snap.wave_result.intensity_1d)
+                self.plot_widget.update_data(
+                    x_coords_m=snap.wave_result.x_coordinates,
                     simulated_1d=zero_1d,
                     theoretical_1d=zero_1d,
-                    metrics=self.latest_metrics,
+                    metrics=snap.metrics,
                     error_stats={"correlation": 0.0, "rmse": 0.0, "mse": 0.0},
                     mode=self.latest_config.mode,
                 )
@@ -417,30 +412,28 @@ class MainWindow(QMainWindow):
     # ==========================================================================
 
     def _on_parameters_changed(self) -> None:
-        """Executes GPU wave propagation and refreshes all viewports."""
-        config = self.control_panel.get_configuration()
-        self.latest_config = config
+        """Delegates wave propagation and analytical evaluation to SimulationService."""
+        try:
+            config = self.control_panel.get_configuration()
+        except (ValidationError, ValueError, TypeError) as exc:
+            QMessageBox.warning(self, "Invalid Parameter", str(exc))
+            return
 
+        self.latest_config = config
         if not self.laser_enabled:
             self._dirty_while_off = True
             return
 
-        # 1. Run GPU Optical Wave Propagation (Helmholtz Solver)
-        res = self.wave_engine.compute_propagation(config)
-        self.latest_wave_result = res
+        try:
+            snapshot = self.simulation_service.run_wave_step(config, strict_ui_ranges=True)
+        except ValidationError as exc:
+            QMessageBox.warning(self, "Simulation Validation Error", str(exc))
+            return
 
-        # 2. Calculate Analytical Ground Truth and Metrics
-        metrics = calculate_analytical_metrics(config)
-        self.latest_metrics = metrics
+        self.latest_snapshot = snapshot
+        res = snapshot.wave_result
 
-        theo_1d = compute_theoretical_1d_slice(config, res.x_coordinates)
-        self.latest_theoretical_1d = theo_1d
-
-        # 3. Compute Statistical Agreement (MSE, Correlation)
-        error_stats = compare_simulation_to_theory(res.intensity_1d, theo_1d)
-        self.latest_error_stats = error_stats
-
-        # 4. Refresh 3D Apparatus Viewport
+        # Refresh 3D Apparatus Viewport
         self.gl_apparatus.update_parameters(
             wavelength_nm=config.wavelength * 1e9,
             distance_l_m=config.distance_l,
@@ -455,7 +448,7 @@ class MainWindow(QMainWindow):
         )
         self.gl_apparatus.set_screen_texture(res.intensity_2d)
 
-        # 5. Refresh 2D Detector Viewport
+        # Refresh 2D Detector Viewport
         self.gl_detector.set_simulation_mode(config.mode)
         self.gl_detector.set_wave_field(
             intensity_2d=res.intensity_2d,
@@ -463,122 +456,104 @@ class MainWindow(QMainWindow):
             physical_span_m=config.screen_span,
         )
 
-        # 6. Refresh 1D Plot Widget
+        # Refresh 1D Plot Widget
         q_bins, q_hist = None, None
         if config.mode == SimulationMode.QUANTUM_MONTE_CARLO:
-            q_bins, q_hist = self.quantum_accumulator.get_normalized_1d_histogram()
+            q_bins, q_hist = self.simulation_service.get_quantum_histogram()
 
         self.plot_widget.update_data(
             x_coords_m=res.x_coordinates,
             simulated_1d=res.intensity_1d,
-            theoretical_1d=theo_1d,
-            metrics=metrics,
-            error_stats=error_stats,
+            theoretical_1d=snapshot.theoretical_1d,
+            metrics=snapshot.metrics,
+            error_stats=snapshot.error_stats,
             mode=config.mode,
             quantum_bins_m=q_bins,
             quantum_hist=q_hist,
         )
 
-        # 7. Update Status Bar Performance Readout
+        # Update Status Bar Performance Readout
         active_fps = self.gl_apparatus.current_fps if self.viewport_tabs.currentIndex() == 0 else self.gl_detector.current_fps
         self.lbl_status_perf.setText(
-            f"Solve Time: {res.execution_time_ms:.2f} ms ({res.propagation_method}) | FPS: {active_fps:.0f} | Grid: {config.grid_size}²"
+            f"Solve Time: {res.execution_time_ms:.2f} ms ({res.propagation_method}) | FPS: {active_fps:.0f} | Grid: {config.grid_size}^2"
         )
 
-        # 8. Manage Quantum Simulation Timer
+        # Manage Quantum Simulation Timer
         if config.mode == SimulationMode.QUANTUM_MONTE_CARLO:
             if not self.sim_timer.isActive():
+                self.last_tick_time = time.perf_counter()
                 self.sim_timer.start()
         else:
             if self.sim_timer.isActive():
                 self.sim_timer.stop()
 
     def _on_quantum_timer_tick(self) -> None:
-        """Generates stochastic photon hits per timer tick according to emission rate."""
-        if not self.laser_enabled or self.latest_wave_result is None:
+        """Advances stochastic photon detections and refreshes visual viewports."""
+        if not self.laser_enabled or self.latest_snapshot is None:
             return
 
-        cfg = self.latest_config
+        snap = self.latest_snapshot
+        cfg = snap.config
         now = time.perf_counter()
-        dt = now - self.last_tick_time
+        dt = max(0.0, now - self.last_tick_time)
         self.last_tick_time = now
 
-        # Calculate number of photons to emit in this time slice dt
-        photons_to_emit = int(round(cfg.photon_rate * dt))
-        photons_to_emit = max(1, min(5000, photons_to_emit))
+        tick = self.simulation_service.emit_quantum_tick(snap, dt)
 
-        # Sample stochastic photon detections on GPU
-        batch = self.quantum_engine.sample_batch(
-            count=photons_to_emit,
-            intensity_2d=self.latest_wave_result.intensity_2d,
-            x_coords=self.latest_wave_result.x_coordinates,
-            y_coords=self.latest_wave_result.y_coordinates,
-            which_way_active=cfg.which_way_detected,
-        )
-
-        # Accumulate into virtual detector screen
-        self.quantum_accumulator.add_batch(batch, cfg.screen_span)
-
-        # Spawn and advance in-flight 3D photons in the 3D optical bench
         self.gl_apparatus.spawn_in_flight_photons(
-            hit_x_m=batch.x_hits,
-            hit_y_m=batch.y_hits,
-            slit_tags=batch.slit_tags,
+            hit_x_m=tick.batch.x_hits,
+            hit_y_m=tick.batch.y_hits,
+            slit_tags=tick.batch.slit_tags,
         )
         self.gl_apparatus.advance_in_flight_photons(dt)
 
-        # Refresh 2D Detector with active point cloud
-        hit_x, hit_y, tags = self.quantum_accumulator.get_active_hits()
         self.gl_detector.set_quantum_hits(
-            hit_x=hit_x,
-            hit_y=hit_y,
-            hit_tags=tags,
-            total_count=self.quantum_accumulator.total_photons,
+            hit_x=tick.active_x,
+            hit_y=tick.active_y,
+            hit_tags=tick.active_tags,
+            total_count=tick.total_photons,
             wavelength_nm=cfg.wavelength * 1e9,
             physical_span_m=cfg.screen_span,
             which_way_active=cfg.which_way_detected,
         )
 
-        # Refresh 1D Plot with updated photon histogram
-        q_bins, q_hist = self.quantum_accumulator.get_normalized_1d_histogram()
         self.plot_widget.update_data(
-            x_coords_m=self.latest_wave_result.x_coordinates,
-            simulated_1d=self.latest_wave_result.intensity_1d,
-            theoretical_1d=self.latest_theoretical_1d,
-            metrics=self.latest_metrics,
-            error_stats=self.latest_error_stats,
+            x_coords_m=snap.wave_result.x_coordinates,
+            simulated_1d=snap.wave_result.intensity_1d,
+            theoretical_1d=snap.theoretical_1d,
+            metrics=snap.metrics,
+            error_stats=snap.error_stats,
             mode=cfg.mode,
-            quantum_bins_m=q_bins,
-            quantum_hist=q_hist,
+            quantum_bins_m=tick.histogram_bins_m,
+            quantum_hist=tick.histogram_values,
         )
 
-        # Update Status Bar with active FPS and photon count
         active_fps = self.gl_apparatus.current_fps if self.viewport_tabs.currentIndex() == 0 else self.gl_detector.current_fps
         self.lbl_status_perf.setText(
-            f"Solve: {self.latest_wave_result.execution_time_ms:.1f} ms | FPS: {active_fps:.0f} | Photons: {self.quantum_accumulator.total_photons:,}"
+            f"Solve: {snap.wave_result.execution_time_ms:.1f} ms | FPS: {active_fps:.0f} | Photons: {tick.total_photons:,}"
         )
 
     def _on_reset_photons(self) -> None:
         """Clears accumulated quantum particle hits and resets histogram."""
-        self.quantum_accumulator.reset(self.latest_config.screen_span)
+        q_bins, q_hist = self.simulation_service.reset_quantum_state(self.latest_config.screen_span)
         self.gl_apparatus.clear_quantum_hits()
         self.gl_detector.set_quantum_hits(
-            hit_x=np.empty(0, dtype=np.float32),
-            hit_y=np.empty(0, dtype=np.float32),
-            hit_tags=np.empty(0, dtype=np.int8),
+            hit_x=[],
+            hit_y=[],
+            hit_tags=[],
             total_count=0,
             wavelength_nm=self.latest_config.wavelength * 1e9,
             physical_span_m=self.latest_config.screen_span,
             which_way_active=self.latest_config.which_way_detected,
         )
-        if self.latest_wave_result is not None:
-            q_bins, q_hist = self.quantum_accumulator.get_normalized_1d_histogram()
+        if self.latest_snapshot is not None:
+            snap = self.latest_snapshot
             self.plot_widget.update_data(
-                x_coords_m=self.latest_wave_result.x_coordinates,
-                simulated_1d=self.latest_wave_result.intensity_1d,
-                theoretical_1d=self.latest_theoretical_1d,
-                metrics=self.latest_metrics,
-                error_stats=self.latest_error_stats,
+                x_coords_m=snap.wave_result.x_coordinates,
+                simulated_1d=snap.wave_result.intensity_1d,
+                theoretical_1d=snap.theoretical_1d,
+                metrics=snap.metrics,
+                error_stats=snap.error_stats,
                 mode=self.latest_config.mode,
                 quantum_bins_m=q_bins,
                 quantum_hist=q_hist,
@@ -594,8 +569,13 @@ class MainWindow(QMainWindow):
     # ==========================================================================
 
     def _export_csv(self) -> None:
-        """Exports 1D spatial coordinates and intensity values to CSV file."""
-        if self.latest_wave_result is None or self.latest_theoretical_1d is None:
+        """Exports 1D spatial coordinates and intensity values to CSV via SimulationService."""
+        if self.latest_snapshot is None:
+            QMessageBox.information(
+                self,
+                "No Simulation Data",
+                "Run a wave simulation before exporting CSV data.",
+            )
             return
 
         file_path, _ = QFileDialog.getSaveFileName(
@@ -607,20 +587,16 @@ class MainWindow(QMainWindow):
         if not file_path:
             return
 
-        x_mm = self.latest_wave_result.x_coordinates * 1e3
-        sim_i = self.latest_wave_result.intensity_1d
-        theo_i = self.latest_theoretical_1d
-
-        with open(file_path, mode="w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(["x_position_mm", "simulated_intensity_norm", "theoretical_intensity_norm"])
-            for xm, si, ti in zip(x_mm, sim_i, theo_i):
-                writer.writerow([f"{xm:.6f}", f"{si:.6f}", f"{ti:.6f}"])
+        try:
+            row_count = self.simulation_service.export_snapshot_csv(file_path, self.latest_snapshot)
+        except (ExportError, ValidationError) as exc:
+            QMessageBox.warning(self, "Export Failed", str(exc))
+            return
 
         QMessageBox.information(
             self,
             "Export Successful",
-            f"Successfully exported {len(x_mm)} data points to:\n{file_path}",
+            f"Successfully exported {row_count} data points to:\n{file_path}",
         )
 
     def _show_about_dialog(self) -> None:
@@ -632,11 +608,11 @@ class MainWindow(QMainWindow):
             "<p><b>Course:</b> Metode Avansate (Advanced Methods)</p>"
             "<p><b>Features:</b></p>"
             "<ul>"
-            "<li><b>GPU Physics Engine:</b> 3D Helmholtz diffraction solver via 2D FFT (CuPy on NVIDIA RTX GPU).</li>"
+            "<li><b>Custom Math Framework:</b> Pure-Python complex linear algebra, Cooley-Tukey FFT, special functions, and Helmholtz/Fresnel PDE solver.</li>"
             "<li><b>Quantum Monte Carlo:</b> Born's rule particle-by-particle detector accumulation.</li>"
             "<li><b>Decoherence:</b> Which-way detector quantum state collapse demonstration.</li>"
-            "<li><b>3D OpenGL Bench:</b> Interactive apparatus with orbit camera and live textured screen.</li>"
-            "<li><b>Analytical Verification:</b> Live Pearson correlation against Fraunhofer sinc²·cos² theory.</li>"
+            "<li><b>3D OpenGL Bench:</b> GPU hardware-accelerated 3D apparatus and textured detector screen.</li>"
+            "<li><b>Analytical Verification:</b> Live Pearson correlation against Fraunhofer theory.</li>"
             "</ul>",
         )
 

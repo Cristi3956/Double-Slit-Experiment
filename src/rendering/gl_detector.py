@@ -94,18 +94,18 @@ class GLDetectorWidget(QOpenGLWidget):
 
     def set_wave_field(
         self,
-        intensity_2d: np.ndarray,
+        intensity_2d,
         wavelength_nm: float,
         physical_span_m: float,
     ) -> None:
         """Updates the continuous wave intensity texture.
 
         Args:
-            intensity_2d: 2D float32 array normalized to [0, 1].
+            intensity_2d: 2D array/nested sequence normalized to [0, 1].
             wavelength_nm: Laser wavelength in nanometers.
             physical_span_m: Physical span of the screen in meters.
         """
-        self._intensity_matrix = intensity_2d
+        self._intensity_matrix = np.asarray(intensity_2d, dtype=np.float32)
         self.wavelength_nm = wavelength_nm
         self.physical_span_m = physical_span_m
         self._texture_dirty = True
@@ -113,9 +113,9 @@ class GLDetectorWidget(QOpenGLWidget):
 
     def set_quantum_hits(
         self,
-        hit_x: np.ndarray,
-        hit_y: np.ndarray,
-        hit_tags: np.ndarray,
+        hit_x,
+        hit_y,
+        hit_tags,
         total_count: int,
         wavelength_nm: float,
         physical_span_m: float,
@@ -124,17 +124,17 @@ class GLDetectorWidget(QOpenGLWidget):
         """Updates the quantum particle hit arrays for point-cloud rendering.
 
         Args:
-            hit_x: 1D float32 array of x positions in meters.
-            hit_y: 1D float32 array of y positions in meters.
-            hit_tags: 1D int8 array of slit tags (0=coherent, 1=slit1, 2=slit2).
+            hit_x: 1D sequence of x positions in meters.
+            hit_y: 1D sequence of y positions in meters.
+            hit_tags: 1D sequence of slit tags (0=coherent, 1=slit1, 2=slit2).
             total_count: Total cumulative photons detected.
             wavelength_nm: Optical wavelength in nm.
             physical_span_m: Physical span of the screen in meters.
             which_way_active: Whether which-way tagging is active.
         """
-        self._hit_x = hit_x
-        self._hit_y = hit_y
-        self._hit_tags = hit_tags
+        self._hit_x = np.asarray(hit_x, dtype=np.float32)
+        self._hit_y = np.asarray(hit_y, dtype=np.float32)
+        self._hit_tags = np.asarray(hit_tags, dtype=np.int8)
         self.total_photons_count = total_count
         self.wavelength_nm = wavelength_nm
         self.physical_span_m = physical_span_m

@@ -39,8 +39,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from src.config import DarkPalette, LightPalette, SimulationMode, UIColors
-from src.physics.analytical import AnalyticalMetrics
+from src.config import SimulationMode
+from src.gui.theme import DarkPalette, LightPalette, UIColors
+from src.services.analytical_service import AnalyticalMetrics
 
 
 # Configure global pyqtgraph scientific appearance
@@ -246,17 +247,19 @@ class IntensityPlotWidget(QWidget):
             quantum_hist: Optional 1D normalized quantum hit counts.
         """
         # Convert meters to millimeters for human-readable plotting
-        x_mm = x_coords_m * 1e3
+        x_mm = np.asarray(x_coords_m, dtype=np.float64) * 1e3
+        theo_arr = np.asarray(theoretical_1d, dtype=np.float64)
+        sim_arr = np.asarray(simulated_1d, dtype=np.float64)
 
         # 1. Update Theoretical and Numerical Curves
-        self.curve_theory.setData(x_mm, theoretical_1d)
-        self.curve_sim.setData(x_mm, simulated_1d)
+        self.curve_theory.setData(x_mm, theo_arr)
+        self.curve_sim.setData(x_mm, sim_arr)
 
         # 2. Update Quantum Histogram
         if mode == SimulationMode.QUANTUM_MONTE_CARLO and quantum_bins_m is not None and quantum_hist is not None:
             self.curve_quantum.setVisible(True)
-            bins_mm = quantum_bins_m * 1e3
-            self.curve_quantum.setData(bins_mm, quantum_hist)
+            bins_mm = np.asarray(quantum_bins_m, dtype=np.float64) * 1e3
+            self.curve_quantum.setData(bins_mm, np.asarray(quantum_hist, dtype=np.float64))
         else:
             self.curve_quantum.setVisible(False)
 

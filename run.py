@@ -7,16 +7,6 @@ To run the application:
 from __future__ import annotations
 
 import sys
-import os
-import warnings
-
-# Suppress harmless CuPy CUDA_PATH detection warning (CUDA runtime is bundled via pip wheels)
-warnings.filterwarnings(
-    "ignore",
-    message="CUDA path could not be detected",
-    category=UserWarning,
-    module="cupy",
-)
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication

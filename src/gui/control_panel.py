@@ -48,14 +48,17 @@ from PyQt6.QtWidgets import (
 )
 
 from src.config import (
+    GRID_SIZE_OPTIONS,
+    MAX_NUM_SLITS,
+    MIN_NUM_SLITS,
     PARAMETER_RANGES,
     PRESETS,
     ApertureType,
     ParameterRange,
     SimulationConfig,
     SimulationMode,
-    UIColors,
 )
+from src.gui.theme import UIColors
 from src.rendering.color_utils import wavelength_to_hex
 
 
@@ -299,7 +302,7 @@ class ControlPanel(QWidget):
         ns_layout.setContentsMargins(0, 0, 0, 0)
         ns_layout.addWidget(QLabel("Number of Slits (N):", self))
         self.spin_num_slits = QSpinBox(self)
-        self.spin_num_slits.setRange(2, 12)
+        self.spin_num_slits.setRange(MIN_NUM_SLITS, MAX_NUM_SLITS)
         self.spin_num_slits.setValue(2)
         self.spin_num_slits.setFixedWidth(70)
         self.spin_num_slits.valueChanged.connect(self._on_parameter_changed)
@@ -327,6 +330,20 @@ class ControlPanel(QWidget):
         self.ctrl_screen_span = DualInputControl(PARAMETER_RANGES["screen_span"], self)
         self.ctrl_screen_span.value_changed.connect(self._on_parameter_changed)
         layout.addWidget(self.ctrl_screen_span)
+
+        # Solver Grid Resolution
+        grid_row = QHBoxLayout()
+        grid_row.addWidget(QLabel("Solver Grid Resolution:", self))
+        self.combo_grid_size = QComboBox(self)
+        self.combo_grid_size.setView(QListView())
+        for size in GRID_SIZE_OPTIONS:
+            self.combo_grid_size.addItem(f"{size} x {size}", size)
+        default_grid_idx = self.combo_grid_size.findData(256)
+        if default_grid_idx >= 0:
+            self.combo_grid_size.setCurrentIndex(default_grid_idx)
+        self.combo_grid_size.currentIndexChanged.connect(self._on_parameter_changed)
+        grid_row.addWidget(self.combo_grid_size)
+        layout.addLayout(grid_row)
 
         return grp
 
@@ -474,6 +491,7 @@ class ControlPanel(QWidget):
             num_slits=self.spin_num_slits.value(),
             distance_l=self.ctrl_distance_l.get_si_value(),
             screen_span=self.ctrl_screen_span.get_si_value(),
+            grid_size=int(self.combo_grid_size.currentData() or 256),
             mode=mode,
             which_way_detected=self.chk_which_way.isChecked(),
             photon_rate=int(self.ctrl_photon_rate.get_display_value()),
@@ -482,7 +500,7 @@ class ControlPanel(QWidget):
 
 if __name__ == "__main__":
     from PyQt6.QtWidgets import QApplication
-    from src.config import QT_STYLE_SHEET
+    from src.gui.theme import QT_STYLE_SHEET
 
     app = QApplication(sys.argv)
     app.setStyleSheet(QT_STYLE_SHEET)
