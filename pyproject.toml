@@ -1,0 +1,17 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+branch = true
+source = [
+    "src.math_framework",
+    "src.services",
+    "src.config",
+    "src.rendering.color_utils",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 99
