@@ -1,89 +1,76 @@
 # Double-Slit Experiment & Quantum Wave Optics Laboratory
 
-An interactive, GPU-accelerated simulation of the classic double-slit experiment demonstrating wave-particle duality, 3D Helmholtz optical diffraction, and quantum measurement decoherence.
+An interactive quantum and wave optics simulator demonstrating wave-particle duality, paraxial/Helmholtz diffraction, and which-way decoherence, engineered with a clean 3-layer architecture and a custom pure-Python mathematics framework.
 
-Built for the **Metode Avansate** (Advanced Methods) course using **Python**, **PyQt6**, **OpenGL**, **pyqtgraph**, and **CuPy (NVIDIA CUDA)**.
-
----
-
-## Scientific & Physical Capabilities
-
-### 1. 3D Optical Wave Propagation (Angular Spectrum & Fresnel-Fraunhofer)
-- Solves the monochromatic 3D Helmholtz equation:
-  $$\nabla^2 U(x, y, z) + k^2 U(x, y, z) = 0, \quad k = \frac{2\pi}{\lambda}$$
-- Employs a unified Fourier optics framework that scales dynamically from microscopic aperture features ($a \sim 20\,\mu\text{m}$) to macroscopic observation screens ($L \sim 0.05 - 2.5\,\text{m}$) via 2D Fast Fourier Transforms.
-- Solves both near-field (Fresnel) and far-field (Fraunhofer) regimes on your **NVIDIA GeForce RTX 3060 Laptop GPU** in **under 3 milliseconds**.
-
-### 2. Quantum Monte Carlo Photon Buildup (Born's Rule)
-- Demonstrates how continuous interference emerges from discrete, stochastic quantum detection events:
-  $$P(x, y) = \frac{|\psi(x, y, L)|^2}{\iint |\psi(x', y', L)|^2 \, dx' dy'}$$
-- Uses GPU-accelerated 2D inverse CDF search with sub-pixel spatial jitter to sample thousands of discrete photon clicks per frame.
-- High-performance phosphor accumulation screen retaining up to 150,000 recent hits.
-
-### 3. Quantum Decoherence & "Which-Way" Measurement
-- Toggling the path detector simulates quantum state collapse:
-  $$|\psi_1 + \psi_2|^2 \longrightarrow |\psi_1|^2 + |\psi_2|^2$$
-- Eliminates the interference cross-term, showing the smooth classical sum of two single-slit patterns.
-- Color-codes individual photons by slit origin (Cyan for Slit 1, Amber for Slit 2).
-
-### 4. Analytical Verification & Physical Metrics
-- Overlays the exact closed-form Fraunhofer theoretical curve:
-  $$I(\theta) = I_0 \left[ \frac{\sin(\beta)}{\beta} \right]^2 \cos^2(\alpha)$$
-- Computes live figures of merit:
-  - **Fringe Spacing**: $\Delta x = \frac{\lambda L}{d}$
-  - **Envelope Width**: $2x_0 = \frac{2\lambda L}{a}$
-  - **Michelson Visibility**: $V = \frac{I_{\max} - I_{\min}}{I_{\max} + I_{\min}}$
-  - **Pearson Correlation**: $R > 99\%$ between GPU numerical solution and theory
-  - **Fresnel Number**: $N_F = \frac{a^2}{\lambda L}$
+Built for the **Metode Avansate (Advanced Methods)** course using **Python**, **PyQt6**, **OpenGL**, and **pyqtgraph**.
 
 ---
 
-## Architecture & Modules
+## Layered Architecture
 
-```text
-Double Slit Experiment/
-├── run.py                     # Main application entry point
-├── requirements.txt           # Python package dependencies
-├── README.md                  # Project documentation
-└── src/
-    ├── config.py              # Constants, bounds, presets, and UI theme
-    ├── physics/
-    │   ├── analytical.py      # Closed-form Fraunhofer formulas and validation metrics
-    │   ├── wave_engine.py     # GPU-accelerated wave propagation (CuPy / NumPy fallback)
-    │   └── quantum_engine.py  # Quantum Monte Carlo sampling and phosphor accumulator
-    ├── rendering/
-    │   ├── color_utils.py     # CIE standard observer wavelength (nm) to sRGB conversion
-    │   ├── gl_apparatus.py    # 3D interactive OpenGL optical bench (Laser, Slits, Screen)
-    │   └── gl_detector.py     # 2D OpenGL screen texture and additive phosphor hits
-    └── gui/
-        ├── control_panel.py   # Dual slider-spinbox parameter controls and presets
-        ├── plot_widget.py     # Real-time pyqtgraph 1D cross-section graph & HUD
-        └── main_window.py     # PyQt6 main workstation window
+The codebase strictly separates mathematical primitives, business/simulation logic, and presentation:
+
+1. **Mathematics Framework (`src/math_framework/`)** — Pure Python (standard library only; zero `numpy`, `scipy`, `cupy`, or GUI imports):
+   - `complex_numbers.py`: Validated `Complex` scalar type with Cartesian/polar constructors, Euler exponentials, integer powers, and exact tolerances.
+   - `linear_algebra.py`: Validated `Vector` and `Matrix` types with outer products, meshgrids, peak/L2 normalization, cropping, and bilinear resampling.
+   - `transforms.py`: Iterative radix-2 Cooley-Tukey `fft_1d`, `ifft_1d`, `fft_2d`, `ifft_2d`, `fftshift`, `ifftshift`, and `fftfreq`.
+   - `special_functions.py`: Normalized `sinc_normalized`, Bessel $J_1(x)$ (`bessel_j1`), and composite Simpson integration.
+   - `statistics.py`: Descriptive statistics, MSE/RMSE/max-error/Pearson correlation, normalized CDF construction, binary-search sampling, and 1D histograms.
+   - `pde_solver.py`: 1D, separable 2D, and full 2D Fresnel diffraction integral solvers plus exact Helmholtz Angular Spectrum propagators.
+
+2. **Simulation & Business Services (`src/services/` + `src/config.py`)** — Pure Python:
+   - `validation_service.py`: Bounded input parsing and `SimulationConfig` / `grid_size` invariant checks.
+   - `wave_service.py`: Separable $O(N \log N)$ Fresnel diffraction for single/double/multi-slit (coherent and which-way incoherent) and full 2D FFT propagation for circular pinholes.
+   - `quantum_service.py`: Born's rule 2D inverse-CDF single-photon Monte Carlo emitter and rolling hit accumulator.
+   - `analytical_service.py`: Closed-form Fraunhofer/Airy theoretical curves, Fresnel number regime classification, and statistical correlation metrics.
+   - `export_service.py`: Validated UTF-8 CSV profile export with structured error handling.
+   - `simulation_service.py`: Unified facade coordinating validation, wave propagation, quantum ticks, and exports.
+
+3. **Presentation & GPU OpenGL Rendering (`src/gui/` & `src/rendering/`)**:
+   - `theme.py`: Dark and Light-Blue scientific palettes and Qt QSS stylesheets.
+   - `control_panel.py`: Dual slider/spinbox controls, presets, slit count (`2..8`), and solver grid resolution (`64..1024`).
+   - `plot_widget.py`: Real-time 1D cross-section plotting (`pyqtgraph`) with live crosshair and error metrics.
+   - `gl_apparatus.py` & `gl_detector.py`: Hardware-accelerated 3D optical bench and 2D screen viewport (`PyOpenGL`).
+   - `main_window.py`: Thin PyQt6 orchestration shell routing user events to `SimulationService`.
+
+---
+
+## Running Tests, Coverage, and Documentation
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
 ```
 
----
+Run standalone math framework unit tests with branch coverage:
 
-## How to Run
+```bash
+python -m pytest tests/math_framework --cov=src.math_framework --cov-branch --cov-report=term-missing
+```
 
-Ensure your virtual environment or Python environment is active, then run:
+Run the complete test suite (enforcing >= 99% branch/statement coverage across math, domain config, and business services):
+
+```bash
+python -m pytest --cov --cov-branch --cov-report=term-missing
+```
+
+Generate HTML API documentation into `docs/`:
+
+```bash
+python -m pdoc src -o docs
+```
+
+Launch the desktop simulator:
 
 ```bash
 python run.py
 ```
 
-### Controls & Navigation:
-- **3D Optical Bench**:
-  - `Left-Click Drag`: Orbit camera around the apparatus.
-  - `Right-Click Drag`: Pan camera target.
-  - `Scroll Wheel`: Zoom in / out.
-  - `Double-Click` or `R`: Reset camera to default overview.
-- **2D Detector Screen**:
-  - `Left-Click Drag`: Pan screen view.
-  - `Scroll Wheel`: Zoom up to $30\times$ into individual microscopic fringes.
-  - `Double-Click`: Reset view.
-- **1D Intensity Graph**:
-  - Move mouse across graph for live coordinate crosshair readout ($x$ in $\text{mm}$ and $I(x)$).
-- **Presets**:
-  - Use the dropdown in the control panel to load textbook scenarios (Green Laser, He-Ne Red, Single Slit, Grating $N=5$, Fresnel Near-Field, Quantum Decoherence).
-- **Data Export**:
-  - `Ctrl + S`: Export the 1D cross-section data points to a CSV spreadsheet.
+---
+
+## Controls & Navigation
+
+- **3D Optical Bench**: Left-drag to orbit, Right-drag to pan, Scroll wheel to zoom, Double-click or `R` to reset camera.
+- **2D Detector Screen**: Left-drag to pan, Scroll wheel to zoom, Double-click to reset view.
+- **Presets & Controls**: Choose textbook scenarios, toggle Continuous Wave vs. Quantum Monte Carlo, toggle the Which-Way path detector, adjust grid resolution (`64x64` to `1024x1024`), switch Dark/Light themes, or export 1D profiles with `Ctrl+S`.
